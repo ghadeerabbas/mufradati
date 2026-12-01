@@ -2749,7 +2749,9 @@ function questList(){const d=today();EC=EC||econ();return QUESTS.map((q,i)=>{con
 let PZN=0;
 // صورة البازل لكل شهر: رسومات الحيوانات المعتمدة (أسد، فيل، غزال، عصفور) تتناوب على الأشهر بالترتيب
 const PZ_ART=["lion","elephant","deer","bird"];
-const pzImg=m=>{const [y,mo]=String(m||"2026-11").split("-").map(Number),k=((y-2026)*12+mo-11)%PZ_ART.length;return "img/pz/"+PZ_ART[(k+PZ_ART.length)%PZ_ART.length]+".webp"};
+// صورة مخصّصة لشهر بعينه تحلّ محلّ دوره في التناوب، ولا يتغيّر ترتيب بقية الأشهر (كانون الأول 2026: رجل الثلج)
+const PZ_FIX={"2026-12":"snow"};
+const pzImg=m=>{if(PZ_FIX[m||"2026-11"])return "img/pz/"+PZ_FIX[m||"2026-11"]+".webp";const [y,mo]=String(m||"2026-11").split("-").map(Number),k=((y-2026)*12+mo-11)%PZ_ART.length;return "img/pz/"+PZ_ART[(k+PZ_ART.length)%PZ_ART.length]+".webp"};
 // قطع بازل حقيقية مقصوصة مسبقًا (3×3 بنتوءات متداخلة): موضع كل قطعة وحجمها في صورة 1200×1200، وقناعها img/pz/m1..9.png مشترك بين الرسومات.
 // القطع المجموعة تأخذ قناعًا أعرض قليلًا (g1..9) فتتداخل مع جاراتها بلا فاصل، لأن الصورة نفسها تحتها
 const PZ_POS=[[0,0,400,400],[348,0,504,452],[800,0,400,400],[0,348,452,504],[400,400,400,400],[748,348,452,504],[0,800,400,400],[348,748,504,452],[800,800,400,400]];
