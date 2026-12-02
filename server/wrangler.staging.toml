@@ -11,10 +11,10 @@ keep_vars = false            # لا تبقى متغيّرات قديمة من ن
 
 [vars]
 MUF_ENV = "staging"
-FB_PROJECT = "REQUIRED"
-ADMIN_EMAIL = "REQUIRED"
-ORIGINS = "REQUIRED"
-SITE = "REQUIRED"
+FB_PROJECT = "mufradati-staging"
+ADMIN_EMAIL = "stgadmin@mufradati.app"
+ORIGINS = "https://mufradati-stg.pages.dev"
+SITE = "https://mufradati-stg.pages.dev/"
 
 [triggers]
 crons = ["17 3 * * *"]
