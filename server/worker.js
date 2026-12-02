@@ -1890,6 +1890,7 @@ async function handleMt(fs, user, body) {
   const admin = user.email === ADMIN, op = String(body.op || "get");
   const u = admin ? String(body.u || "") : user.uid;
   if (!/^[A-Za-z0-9_-]{4,64}$/.test(u)) return { status: 400, json: { error: "u" } };
+  if (!admin && !(await isActive(fs, user))) return { status: 403, json: { error: "inactive" } };
   const sid = String(body.set || "");
   if (sid && !/^[A-Za-z0-9_-]{3,40}$/.test(sid)) return { status: 400, json: { error: "set" } };
   const key = "m_" + sid.replace(/[^A-Za-z0-9]/g, "_");
@@ -1923,6 +1924,7 @@ async function handleRd(fs, user, body, env) {
   const admin = user.email === ADMIN, op = String(body.op || "list");
   const u = admin ? String(body.u || "") : user.uid;
   if (!/^[A-Za-z0-9_-]{4,64}$/.test(u)) return { status: 400, json: { error: "u" } };
+  if (!admin && !(await isActive(fs, user))) return { status: 403, json: { error: "inactive" } };
   const id = String(body.id || "");
   if (id && !/^[A-Za-z0-9]{4,20}$/.test(id)) return { status: 400, json: { error: "id" } };
   const doc = await fs.get(`rd/${u}`), d = doc ? doc.data : {};
