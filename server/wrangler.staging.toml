@@ -3,7 +3,7 @@
 # حساب الخدمة (SA) سرّ يُضاف بـ: wrangler secret put SA -c server/wrangler.staging.toml  (من مشروع Firebase التجريبي فقط؛ الخادم يرفض غيره)
 name = "mufradati-api-stg"
 main = "worker.js"
-account_id = "REQUIRED-staging-cloudflare-account-id"
+account_id = "d52a5d497daa0ac3cd05f49190c9d861"
 compatibility_date = "2025-01-01"
 workers_dev = true
 preview_urls = false
