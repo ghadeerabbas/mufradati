@@ -7,11 +7,11 @@ function build(path){
   const s=readFileSync(path,'utf8');
   function part(a,b){const i=s.indexOf(a),j=s.indexOf(b,i+1);assert(i>=0&&j>i);return s.slice(i,j)}
   const active=part('const ACTIVE = new Map();','async function handleFriends('), handlers=part('async function handleMt(','export default'), split=part('function rdSplit(','async function rdHash(');
-  return new Function("const ADMIN='admin@example.invalid'; const RD_MAX_LEN=1000,RD_MAX_S=100,RD_ABBR=/$a/; const b64=()=> 'fake'; let audio=0; const rdAudio=async()=>{audio++;return new Uint8Array([1])}; "+active+split+handlers+"return {handleMt,handleRd,audio:()=>audio};")();
+  return new Function("const ADMIN='admin@example.com'; const RD_MAX_LEN=1000,RD_MAX_S=100,RD_ABBR=/$a/; const b64=()=> 'fake'; let audio=0; const rdAudio=async()=>{audio++;return new Uint8Array([1])}; "+active+split+handlers+"return {handleMt,handleRd,audio:()=>audio};")();
 }
 function db(){const data=new Map([['members/learner',{data:{no:2}}],['users/legacy',{data:{name:'legacy'}}],['rd/learner',{data:{g_demo:{ti:'Test',s:['Hallo.'],ar:['مرحبا'],o:1},g_hide:{ti:'Hidden',s:['Test.'],h:1}}}],['mt/learner',{data:{m_demo:{id:'demo',i:1,r:'{}',f:'{}',z:0}}}]]);const reads=[],writes=[];return {data,reads,writes,async get(k){reads.push(k);return data.get(k)||null},async commit(ws){for(const w of ws){writes.push(w.path);if(w.del)data.delete(w.path);else data.set(w.path,{data:w.merge?{...(data.get(w.path)?.data||{}),...w.data}:w.data})}}}}
 let n=0,bad=0;function check(name,ok){n++;if(!ok)bad++;console.log((ok?'PASS ':'FAIL ')+name)}
-const anon={uid:'stranger',email:'stranger@example.invalid'},user={uid:'learner',email:'learner@example.invalid'},legacy={uid:'legacy',email:'legacy@example.invalid'},admin={uid:'admin1',email:'admin@example.invalid'};
+const anon={uid:'stranger',email:'stranger@example.com'},user={uid:'learner',email:'learner@example.com'},legacy={uid:'legacy',email:'legacy@example.com'},admin={uid:'admin1',email:'admin@example.com'};
 let f=db(),api=build(basePath);
 let old=await api.handleMt(f,anon,{op:'save',set:'demo',i:1,r:{0:{v:'2',ok:true}}});check('baseline inactive math accepted',old.status===200&&f.data.has('mt/stranger'));
 old=await api.handleRd(f,anon,{op:'list'},{});check('baseline inactive reading accepted',old.status===200);
