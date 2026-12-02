@@ -7,9 +7,11 @@ set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); NEW=$(realpath "$1"); OLD=$(realpath "$2"); cd "$D"
 [ -x node_modules/.bin/firebase ] || { echo "SKIP لا توجد أدوات Firebase: npm install في $D أولًا"; exit 3; }
 unset GOOGLE_APPLICATION_CREDENTIALS FIREBASE_TOKEN || true
-for pair in "candidate:$NEW" "base:$OLD"; do
+rc=0
+for pair in "base:$OLD" "candidate:$NEW"; do
   mode=${pair%%:*}; file=${pair#*:}; cp "$file" rules.under-test
   echo "== $mode: $(basename "$file")"
-  node_modules/.bin/firebase emulators:exec --only firestore --project demo-mufradati-rules --config firebase.json "node rules.mjs rules.under-test $mode"
+  node_modules/.bin/firebase emulators:exec --only firestore --project demo-mufradati-rules --config firebase.json "node rules.mjs rules.under-test $mode" || { rc=1; echo "== سجل المحاكي ($mode):"; grep -iE "error|denied|evaluation|L[0-9]+:" firestore-debug.log 2>/dev/null | tail -40 || true; }
 done
 rm -f rules.under-test
+exit $rc

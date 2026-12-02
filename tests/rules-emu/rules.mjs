@@ -18,7 +18,8 @@ const ref = (db,uid='learnerA')=>doc(db,'users',uid);
 const base={login:'learnerA',course:'test',last:0,first:0,days:1,total:3,acc:100,started:2,mem:1,words:9,streak:1,best:1,sd:'2026-11-25',lv:1,gems:2,fz:0,ach:0,quizzes:0,qacc:0,d14:Array(14).fill(0),at:0,ms:{total:2,parts:{prog:1,xp:1,dur:0,reg:0,acc:0}},lg:null};
 let n=0; const MODE=process.argv[3]||'candidate'; if(!['candidate','base'].includes(MODE)) throw new Error('mode');
 const reject=async(label,fn)=>{ if(MODE==='candidate') await check(label,fn); };
-async function check(label,fn){await fn();n++;console.log('PASS '+label);}
+let bad=0;
+async function check(label,fn){n++;try{await fn();console.log('PASS '+label)}catch(e){bad++;console.log('FAIL '+label+' — '+String(e&&e.message||e).split('\n')[0].slice(0,200))}}
 try {
  await env.clearFirestore();
  await env.withSecurityRulesDisabled(async ctx=>{let db=ctx.firestore();await setDoc(doc(db,'members','learnerA'),{no:1});await setDoc(ref(db,'legacyA'),{sum:{legacyField:'old'},main:1});await setDoc(doc(db,'users','learnerA','data','core'),{v:'{}'});});
@@ -42,5 +43,5 @@ try {
  await reject('reject anonymous read',()=>assertFails(getDoc(ref(anon))));
  await check('allow own progress read',()=>assertSucceeds(getDoc(doc(active,'users','learnerA','data','core'))));
  await check('allow admin read',()=>assertSucceeds(getDoc(ref(admin))));
- console.log('PASS total '+n);
+ console.log((n-bad)+'/'+n+' passed');process.exitCode=bad?1:0;
 } finally { await env.cleanup(); }
