@@ -13,10 +13,12 @@ const MAX_NEW_PER_HOUR = 30;   // حماية من الإغراق: أقصى عد�
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (!env || typeof env.BOT_TOKEN !== "string" || !env.BOT_TOKEN.trim() || typeof env.WEBHOOK_SECRET !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(env.WEBHOOK_SECRET) || !/^[1-9][0-9]*$/.test(String(env.ADMIN_ID || "")) || !env.STATE) return new Response("not configured", { status: 503 });
 
-    // تفعيل الربط مع تيليغرام مرة واحدة: افتح /setup?key=WEBHOOK_SECRET في المتصفح
+    // إعداد يدوي: POST /setup مع سرّ الربط في الترويسة، لا في عنوان URL.
     if (url.pathname === "/setup") {
-      if (url.searchParams.get("key") !== env.WEBHOOK_SECRET) return new Response("مفتاح غير صحيح", { status: 403 });
+      if (request.method !== "POST") return new Response("", { status: 405, headers: { Allow: "POST", "Cache-Control": "no-store" } });
+      if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("مفتاح غير صحيح", { status: 403, headers: { "Cache-Control": "no-store" } });
       const r = await tg(env, "setWebhook", {
         url: `${url.origin}/hook`,
         secret_token: env.WEBHOOK_SECRET,
@@ -33,8 +35,8 @@ export default {
 
     let update;
     try { update = await request.json(); } catch { return new Response("") }
-    const msg = update.message;
-    if (!msg || !msg.chat || msg.chat.type !== "private") return new Response("");
+    const msg = update && update.message;
+    if (!msg || !msg.chat || msg.chat.type !== "private" || !msg.from || !Number.isSafeInteger(msg.from.id) || msg.from.id <= 0 || msg.chat.id !== msg.from.id || (msg.text !== undefined && typeof msg.text !== "string")) return new Response("");
 
     try {
       if (String(msg.from.id) === String(env.ADMIN_ID)) await fromAdmin(env, msg);
