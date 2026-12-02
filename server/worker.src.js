@@ -1169,9 +1169,10 @@ async function duelFinishW(fs, d, now) {
   if ((d.ps || []).length === 2 && A.length === 2) {   // التحدي الجماعي لا يدخل السجلّ
     const [x, y] = d.rank, kx = key(x), ky = key(y);
     if (kx[0] !== ky[0] || kx[1] !== ky[1]) {
-      const [fx, fy] = await Promise.all([frGet(fs, x), frGet(fs, y)]);
-      if (fx.list[y] && fy.list[x]) { fx.list[y].w = (fx.list[y].w || 0) + 1; fy.list[x].l = (fy.list[x].l || 0) + 1;
-        w.push({ path: `fr/${x}`, data: { list: fx.list }, merge: true }, { path: `fr/${y}`, data: { list: fy.list }, merge: true }) }
+      const [dx, dy] = await Promise.all([fs.get(`fr/${x}`), fs.get(`fr/${y}`)]);
+      const fx = dx && dx.data.list, fy = dy && dy.data.list;
+      if (fx && fy && fx[y] && fy[x]) { fx[y].w = (fx[y].w || 0) + 1; fy[x].l = (fy[x].l || 0) + 1;
+        w.push({ path: `fr/${x}`, data: { list: fx }, merge: true, ifUpdateTime: dx.updateTime }, { path: `fr/${y}`, data: { list: fy }, merge: true, ifUpdateTime: dy.updateTime }) }
     } else d.rank = ["tie", ...d.rank];
   }
   return w;
@@ -1185,7 +1186,21 @@ function duelMaybeStart(d, now, force) {
   if (!acc.length && (!left.length || late)) { d.st = left.length ? "x" : "no"; return true }
   return false;
 }
+// التحدي وحده (مرشّح G1 «A+»): حتى DUEL_TRIES محاولات عند تعارض الكتابة المشروطة، بانتظار عشوائي حتى DUEL_JIT ميلي ثانية.
+// سياسة الإعادة العامة في نقطة الدخول (3 محاولات) لا تتغيّر: بعد استنفاد محاولات التحدي يُردّ 503 «busy» دون أي كتابة،
+// فلا تتضاعف المحاولات، والصفحة تعيد الطلب نفسه (الإجابة نفسها برقمها، فلا تُحسب مرتين).
+const DUEL_TRIES = 8, DUEL_JIT = 60;
 async function handleDuel(fs, user, body, env) {
+  for (let t = 0; ; t++) {
+    try { return await duelOnce(fs, user, body, env) }
+    catch (e) {
+      if (!e || !e.conflict) throw e;
+      if (t >= DUEL_TRIES - 1) return { status: 503, json: { error: "busy" } };
+      await new Promise(r => setTimeout(r, Math.random() * DUEL_JIT));
+    }
+  }
+}
+async function duelOnce(fs, user, body, env) {
   const me = user.uid, op = String(body.op || "st"), now = Date.now();
   if (!(await isActive(fs, user))) return { status: 403, json: { error: "inactive" } };
   if (op === "inv") {
@@ -1226,22 +1241,20 @@ async function handleDuel(fs, user, body, env) {
     if (dAct(d).includes(me) && !p.d && now >= d.s && i === p.i + 1 && i <= DUEL_N && now - d.s <= dLen(d)) {
       p.i = i; p.c += body.ok ? 1 : 0; p.ms = now - d.s; p.d = i === DUEL_N; p.h = (p.h || "") + (body.ok ? "1" : "0");
       if (!body.ok && p.x.length < DUEL_N) { const t = v => String(v || "").slice(0, 80); p.x.push({ de: t(body.de), ar: t(body.ar), pk: t(body.pk) }) }   // تقرير الأخطاء
-      d[k] = p;
-      await fs.commit([{ path: `duel/${id}`, data: { [k]: p }, merge: true }]);   // حقل اللاعب وحده: لا يتعارض مع الآخرين
+      d[k] = p; upd[k] = p;
     }
   }
   // الانسحاب أثناء اللعب: يُعدّ منتهيًا (ويأتي آخرًا) فلا ينتظره الباقون
   if (op === "quit" && d.st === "on" && dAct(d).includes(me)) {
     const k = "p_" + me, p = dProg(d, me);
-    if (!p.d) { p.d = true; p.q = 1; p.ms = dLen(d); d[k] = p; await fs.commit([{ path: `duel/${id}`, data: { [k]: p }, merge: true }]) }
+    if (!p.d) { p.d = true; p.q = 1; p.ms = dLen(d); d[k] = p; upd[k] = p }
   }
   // ينتهي حين يُنهي كل اللاعبين، أو تنقضي الدقائق الثلاث
   let w = [];
   if (d.st === "on" && (dAct(d).every(u => dProg(d, u).d) || now - d.s > dLen(d) + 5e3)) { w = await duelFinishW(fs, d, now); Object.assign(upd, { st: "done", rank: d.rank, end: { __ts: now } }) }
   if (Object.keys(upd).length || extra.length) {
-    const cur = op === "ans" || op === "quit" ? await fs.get(`duel/${id}`) : doc;   // بعد كتابة الإجابة تغيّر وقت التحديث
-    try { await fs.commit([...(Object.keys(upd).length ? [{ path: `duel/${id}`, data: upd, merge: true, ifUpdateTime: cur.updateTime }] : []), ...extra, ...(st0 === "inv" && d.st !== "inv" ? (d.ps || []).slice(1).map(u => ({ path: `fr/${u}`, data: { inv: null }, merge: true })) : []), ...w]) }
-    catch (e) { if (!e.conflict) throw e; const again = await fs.get(`duel/${id}`); return { status: 200, json: { ...duelView(again.data, id, me), retry: 1 } } }
+    // Commit progress and completion from the same snapshot; the outer request loop retries conflicts.
+    await fs.commit([...(Object.keys(upd).length ? [{ path: `duel/${id}`, data: upd, merge: true, ifUpdateTime: doc.updateTime }] : []), ...extra, ...(st0 === "inv" && d.st !== "inv" ? (d.ps || []).slice(1).map(u => ({ path: `fr/${u}`, data: { inv: null }, merge: true })) : []), ...w])
   }
   return { status: 200, json: duelView(d, id, me) };
 }
