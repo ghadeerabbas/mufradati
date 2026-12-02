@@ -21,7 +21,7 @@ crons = ["17 3 * * *"]
 
 [[kv_namespaces]]
 binding = "BAK"
-id = "REQUIRED-staging-kv-namespace-id"
+id = "0fbe6c7f95684d39a7a5513032b877a7"
 
 [[durable_objects.bindings]]
 name = "ERRGATE"
