@@ -1,0 +1,45 @@
+# اختبار قواعد Firestore بالمحاكي المحلي، معزولًا تمامًا:
+# - مشروع وهمي demo-mufradati-rules على 127.0.0.1 داخل آلة GitHub نفسها؛ لا اتصال بقاعدة الإنتاج ولا بأي مشروع Firebase حقيقي.
+# - لا أسرار: لا يقرأ أي secrets، وصلاحية المستودع قراءة فقط.
+# - لا نشر: لا firebase deploy، ولا wrangler، ولا كتابة في المستودع.
+# يختبر firestore.rules في الفرع (المقترحة) بكل الفحوص، والقواعد المنشورة في main بفحوص القبول وحدها.
+# التشغيل اليدوي (Run workflow) يعمل حين يكون الملف في main؛ وإلى ذلك الحين يعمل عند الدفع إلى الفرع gpt/rules وحده،
+# وفقط إن تغيّرت القواعد أو ملفات هذا الاختبار.
+name: اختبار قواعد Firestore بالمحاكي (معزول)
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpt/rules]
+    paths: ["firestore.rules", "tests/rules-emu/**", ".github/workflows/rules-emulator.yml"]
+permissions:
+  contents: read
+concurrency: { group: rules-emulator, cancel-in-progress: true }
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: القواعد المنشورة من main (للمقارنة)
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin main
+          git show FETCH_HEAD:firestore.rules > "$RUNNER_TEMP/base.rules"
+          echo "المقترحة: $(sha256sum firestore.rules | cut -c1-16) · المنشورة: $(sha256sum "$RUNNER_TEMP/base.rules" | cut -c1-16)"
+      - name: تثبيت أدوات الاختبار (إصدارات مثبّتة)
+        working-directory: tests/rules-emu
+        run: npm install --no-audit --no-fund --loglevel=error
+      - name: المحاكي والفحوص
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ""
+          FIREBASE_TOKEN: ""
+        run: bash tests/rules-emu/run.sh firestore.rules "$RUNNER_TEMP/base.rules"

@@ -22,15 +22,62 @@ service cloud.firestore {
 
     // تقدّم كل مستخدم: يكتبه الخادم وحده، ويقرؤه صاحبه والمدير
     // التطبيق يكتب فقط الملخّص والاسم والتفضيلات (المظهر واتجاه البطاقة)
-    function okUserFields(d) {
-      return (!("prefs" in d) || (d.prefs is string && d.prefs.size() <= 4000))
-        && (!("name" in d) || (d.name is string && d.name.size() <= 60))
-        && (!("sum" in d) || d.sum is map);
+    // Client summaries are informational only; no authority over server progress.
+    function safeCount(v) { return v is int && v >= 0 && v <= 9007199254740991; }
+    function safeDate(v) { return v is int && v >= 0 && v <= 8640000000000000; }
+    function pct(v) { return v is int && v >= 0 && v <= 100; }
+    function boundedText(v, n) { return v is string && v.size() <= n; }
+    function dayCounts(a) {
+      return a is list && a.size() == 14
+        && safeCount(a[0]) && safeCount(a[1]) && safeCount(a[2]) && safeCount(a[3])
+        && safeCount(a[4]) && safeCount(a[5]) && safeCount(a[6]) && safeCount(a[7])
+        && safeCount(a[8]) && safeCount(a[9]) && safeCount(a[10]) && safeCount(a[11])
+        && safeCount(a[12]) && safeCount(a[13]);
+    }
+    function measureParts(p) {
+      return p is map && p.keys().hasOnly(["prog","xp","dur","reg","acc"])
+        && p.keys().hasAll(["prog","xp","dur","reg","acc"])
+        && safeCount(p.prog) && p.prog <= 30
+        && safeCount(p.xp) && p.xp <= 20
+        && safeCount(p.dur) && p.dur <= 20
+        && safeCount(p.reg) && p.reg <= 15
+        && safeCount(p.acc) && p.acc <= 15;
+    }
+    function okMeasure(m) {
+      return m is map && m.keys().hasOnly(["total","parts"])
+        && m.keys().hasAll(["total","parts"]) && pct(m.total) && measureParts(m.parts);
+    }
+    function okSummary(s) {
+      return s is map
+        && s.keys().hasOnly(["login","course","last","first","days","total","acc","started","mem","words","streak","best","sd","lv","gems","fz","ach","quizzes","qacc","d14","at","ms","lg","ls","sf","sk"])
+        && s.keys().hasAll(["total","d14"])
+        && dayCounts(s.d14) && safeCount(s.total)
+        && boundedText(s.get("login", ""), 254) && boundedText(s.get("course", ""), 128)
+        && safeDate(s.get("last", 0)) && safeDate(s.get("first", 0)) && safeDate(s.get("at", 0))
+        && safeCount(s.get("days", 0)) && pct(s.get("acc", 0)) && pct(s.get("qacc", 0))
+        && safeCount(s.get("started", 0)) && safeCount(s.get("mem", 0)) && safeCount(s.get("words", 0))
+        && safeCount(s.get("streak", 0)) && safeCount(s.get("best", 0))
+        && boundedText(s.get("sd", ""), 10)
+        && safeCount(s.get("lv", 0)) && safeCount(s.get("gems", 0)) && safeCount(s.get("fz", 0))
+        && safeCount(s.get("ach", 0)) && safeCount(s.get("quizzes", 0))
+        && (!("ms" in s) || okMeasure(s.ms))
+        && (s.get("lg", null) == null || (safeCount(s.lg) && s.lg <= 9))
+        && (s.get("ls", 0) == -1 || safeCount(s.get("ls", 0)))
+        && safeCount(s.get("sf", 0)) && safeCount(s.get("sk", 0));
+    }
+    // Existing legacy summaries are not rewritten by unrelated preference updates.
+    function okUserFields(d, changed) {
+      return (!changed.hasAny(["prefs"]) || !("prefs" in d) || boundedText(d.prefs, 4000))
+        && (!changed.hasAny(["name"]) || !("name" in d) || boundedText(d.name, 60))
+        && (!changed.hasAny(["sum"]) || !("sum" in d) || okSummary(d.sum))
+        && (!changed.hasAny(["updated"]) || !("updated" in d) || d.updated == request.time);
     }
     match /users/{uid} {
       allow read: if isMe(uid) || isAdmin();
-      allow create: if isMe(uid) && request.resource.data.keys().hasOnly(["sum","name","prefs","updated"]) && okUserFields(request.resource.data);
-      allow update: if isMe(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["sum","name","prefs","updated"]) && okUserFields(request.resource.data);
+      allow create: if isMe(uid) && request.resource.data.keys().hasOnly(["sum","name","prefs","updated"])
+        && okUserFields(request.resource.data, request.resource.data.keys());
+      allow update: if isMe(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["sum","name","prefs","updated"])
+        && okUserFields(request.resource.data, request.resource.data.diff(resource.data).affectedKeys());
       allow delete: if false;
     }
     match /users/{uid}/{rest=**} { allow read: if isMe(uid) || isAdmin(); allow write: if false; }
