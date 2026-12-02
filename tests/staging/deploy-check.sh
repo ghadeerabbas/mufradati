@@ -9,4 +9,8 @@ sed -i 's/FB_PROJECT = "mufradati-406bd"/FB_PROJECT = "mufradati-stg"/;s/^MUF_EN
 o=$(cd "$T/w" && bash tools/deploy-staging.sh --dry 2>&1); [ $? = 2 ] && echo "$o" | grep -q "MUF_ENV" && echo "PASS MUF_ENV غير staging: يرفض النشر" || echo "FAIL لم يُرفض MUF_ENV غير staging: $o"
 sed -i 's/^MUF_ENV = "production"/MUF_ENV = "staging"/;s/ADMIN_EMAIL = "stg@example.com"/ADMIN_EMAIL = "admin@mufradati.app"/' "$T/w/server/wrangler.staging.toml"
 o=$(cd "$T/w" && bash tools/deploy-staging.sh --dry 2>&1); [ $? = 2 ] && echo "$o" | grep -q "مشرف الإنتاج" && echo "PASS بريد مشرف الإنتاج في التجريبية: يرفض النشر" || echo "FAIL لم يُرفض بريد مشرف الإنتاج: $o"
+sed -i 's/ADMIN_EMAIL = "admin@mufradati.app"/ADMIN_EMAIL = "stg@example.com"/;s/^id = "kv1"/id = "996b07debe664499a8a67a936a85d249"/' "$T/w/server/wrangler.staging.toml"
+o=$(cd "$T/w" && bash tools/deploy-staging.sh --dry 2>&1); [ $? = 2 ] && echo "$o" | grep -q "مخزن النسخ الاحتياطية للإنتاج" && echo "PASS مخزن نسخ الإنتاج في التجريبية (الحساب نفسه): يرفض النشر" || echo "FAIL لم يُرفض مخزن نسخ الإنتاج: $o"
+sed -i 's/^id = "996b07debe664499a8a67a936a85d249"/id = "kv1"/;s/^name = "mufradati-api-stg"/name = "mufradati-api"/' "$T/w/server/wrangler.staging.toml"
+o=$(cd "$T/w" && bash tools/deploy-staging.sh --dry 2>&1); [ $? = 2 ] && echo "$o" | grep -qE "mufradati-api-stg|اسم خادم الإنتاج" && echo "PASS اسم خادم الإنتاج: يرفض النشر" || echo "FAIL لم يُرفض اسم خادم الإنتاج: $o"
 git -C "$R" worktree remove --force "$T/w" 2>/dev/null; rm -rf "$T"

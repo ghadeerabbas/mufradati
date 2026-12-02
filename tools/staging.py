@@ -7,7 +7,7 @@
 import json, os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROD = {"project": "mufradati-406bd", "api": "https://mufradati-api.afunogrv.workers.dev", "origin": "https://ghadeerabbas.github.io", "admin": "admin@mufradati.app"}
-PROD_MARKS = ["mufradati-406bd", "afunogrv.workers.dev", "ghadeerabbas.github.io", "171055013286"]   # مشروع الإنتاج وخادمه ونطاقه ومعرّف المرسل
+PROD_MARKS = ["mufradati-406bd", "mufradati-api.afunogrv.workers.dev", "ghadeerabbas.github.io", "171055013286"]   # مشروع الإنتاج وخادمه الكامل ونطاقه ومعرّف المرسل (الخادم التجريبي في الحساب نفسه يشارك النطاق الفرعي afunogrv)
 FB_KEYS = ["apiKey", "authDomain", "projectId", "storageBucket", "messagingSenderId", "appId"]
 COPY = ["index.html", "core.js", "sw.js", "manifest.json", "courses.json", "sources.json", "math.json", "rdgloss.json"]
 DIRS = ["fonts", "icons", "img"]
@@ -44,6 +44,8 @@ def main():
              'addEventListener("DOMContentLoaded",function(){var b=document.createElement("div");b.textContent="نسخة تجريبية — ليست مفرداتي الحقيقي";'
              'b.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99999;background:#b91c1c;color:#fff;text-align:center;font:600 13px sans-serif;padding:3px;pointer-events:none";document.body.appendChild(b)})})();</script>') % json.dumps(c["origin"])
     html, n3 = re.subn(r"<head>", lambda m: "<head>" + guard, html, count=1)
+    html, n4 = re.subn(r'const ADMIN="admin"\+DOMAIN', lambda m: "const ADMIN=" + json.dumps(c["admin"].strip().lower()), html)   # مشرف التجريبية (بريده يختلف عن مشرف الإنتاج)
+    if n4 != 1: die("ثابت المشرف في الصفحة تغيّر؛ حدّث المولّد")
     if (n1, n3) != (1, 1) or n2 < 1: die("بنية الصفحة تغيّرت (إعدادات Firebase %d، الخادم %d، الرأس %d)؛ حدّث المولّد" % (n1, n2, n3))
     os.makedirs(out)
     for f in COPY:
