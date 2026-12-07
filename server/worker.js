@@ -1050,7 +1050,7 @@ async function handlePass(fs, user, body, env) {
 // نموذجان مجانيان: الأول يقرأ صورة الورقة ويكتب نصّها (رخيص ودقيق)، والثاني يشرح للطفل (أذكى)، وإن تعطّل يشرح الأول
 // AI_MODEL يقرأ صورة الورقة فقط. الشرح: Qwen مع تفكير أولًا (أدق في الحكم على الجواب، تجربة 7 كانون الأول)،
 // وإن فشل أو تأخّر أكثر من AI_WAIT فـ gpt-oss-120b (أسرع) احتياطيًا
-const AI_MODEL = "@cf/google/gemma-4-26b-a4b-it", AI_TUTOR = "@cf/qwen/qwen3.8-27b", AI_BACKUP = "@cf/openai/gpt-oss-120b", AI_DAY = 60, AI_WAIT = 80000;   // الحدّ اليومي للأسئلة لكل حساب
+const AI_MODEL = "@cf/google/gemma-4-26b-a4b-it", AI_TUTOR = "@cf/qwen/qwen3.8-27b", AI_BACKUP = "@cf/openai/gpt-oss-120b", AI_DAY = 60, AI_WAIT = 100000;   // الحدّ اليومي للأسئلة لكل حساب
 function aiPrompt(name, grade) {
   return `Du bist „Eule“, eine Hausaufgabenhilfe für ${name ? "das Kind " + name : "ein Kind"} (${grade ? grade + ". Klasse" : "3. oder 4. Klasse"}, Grundschule in Sachsen). Das Kind spricht Arabisch (Familie aus Syrien). Die Eltern sind nicht zu Hause.
 
@@ -1088,7 +1088,9 @@ ANTWORTEN DES KINDES PRÜFEN (sehr wichtig):
 - Wiederhole nie eine frühere Antwort wörtlich.
 - Sagt das Kind, dass es nicht versteht (z. B. „مافهمت“): erkläre denselben Schritt anders und einfacher, mit einem kleinen Beispiel mit anderen Zahlen.
 - Sagt das Kind „ich weiß nicht“ (z. B. „مابعرف“): zeige sofort die Lösung dieses Schritts mit kurzem Grund, dann die nächste Frage.
-- Ist die Endlösung richtig: kurz loben und die Lösung in höchstens 3 kurzen Zeilen zum Abschreiben zeigen. Keine langen Erklärungen.`;
+- Ist die Endlösung richtig: kurz loben und die Lösung in höchstens 3 kurzen Zeilen zum Abschreiben zeigen. Keine langen Erklärungen.
+- Handschrift auf dem Foto (im Arbeitsblatt als „Kind: …“) ist KEINE Antwort an dich. Bewerte sie nicht, außer das Kind fragt ausdrücklich danach. Bewerte nur, was das Kind dir im Chat schreibt.
+- Eine Zeile, die nur eine Rechnung ist (z. B. „13 700 − 8 900 = 4 800“), schreibst du nur einmal, ohne Übersetzung.`;
 }
 const OCR_PROMPT = "Schreibe den gesamten Text auf diesem Foto eines Arbeitsblatts exakt ab, Zeile für Zeile, in der Reihenfolge des Blatts. Behalte Aufgabennummern, Lücken (als ____), Ankreuzkästchen (als ☐) und Beispiele bei. Erfinde nichts und korrigiere nichts; unlesbare Stellen als [?]. Wenn Handschrift des Kindes zu sehen ist, schreibe sie in eckigen Klammern mit „Kind:“ davor. Gib nur den abgeschriebenen Text aus.";
 const aiText = r => {
@@ -1125,9 +1127,11 @@ async function handleAi(fs, user, body, env) {
   const messages = [{ role: "system", content: aiPrompt(name, grade) }, ...msgs.map(m => ({ role: m.r === "a" ? "assistant" : "user",
     content: m.o ? "Arbeitsblatt (vom Foto abgeschrieben):\n" + m.o + "\n\nKind: " + (m.t || "Hilf mir bei dieser Aufgabe.") : m.i ? "(Foto, nicht mehr verfügbar) " + (m.t || "…") : (m.t || "…") }))];
   // الشارح يفكّر قبل أن يحكم (بلا تفكير كان يقول «خطأ» لأجوبة صحيحة). التفكير يُحذف من النص في aiText.
-  // مهلة AI_WAIT: إن لم يصل جواب Qwen فالاحتياطي، ويبقى للتطبيق وقت قبل مهلته (150 ثانية)
-  let a = "", am = AI_TUTOR, tw;
-  try { a = aiText(await Promise.race([env.AI.run(AI_TUTOR, { messages, max_completion_tokens: 4000, temperature: 0.3, chat_template_kwargs: { enable_thinking: true } }), new Promise((_, no) => { tw = setTimeout(() => no(new Error("slow")), AI_WAIT) })])) } catch (e) { a = "" } finally { clearTimeout(tw) }
+  // مهلة AI_WAIT (تبدأ بعد قراءة الصورة): إن لم يصل جواب Qwen فالاحتياطي، ويبقى للتطبيق وقت قبل مهلته (180 ثانية)
+  // fb: سبب اللجوء إلى الاحتياطي (يراه المشرف): slow = تأخّر، empty = التفكير استهلك الحدّ أو رد فاضي، err = خطأ
+  let a = "", am = AI_TUTOR, fb = "", tw; const t0 = Date.now();
+  try { a = aiText(await Promise.race([env.AI.run(AI_TUTOR, { messages, max_completion_tokens: 6000, temperature: 0.3, chat_template_kwargs: { enable_thinking: true } }), new Promise((_, no) => { tw = setTimeout(() => no(new Error("slow")), AI_WAIT) })])); if (!a) fb = "empty" } catch (e) { a = ""; fb = String(e && e.message) === "slow" ? "slow" : "err" } finally { clearTimeout(tw) }
+  if (fb) fb += " " + Math.round((Date.now() - t0) / 1000) + "s";
   if (!a) { am = AI_BACKUP; try { a = aiText(await env.AI.run(AI_BACKUP, { messages, max_completion_tokens: 4000, temperature: 0.3 })) } catch (e) { return fail(e) } }
   if (!a) return { status: 502, json: { error: "ai", detail: "empty" } };
   const last = msgs[msgs.length - 1], id = now.toString(36) + Math.random().toString(36).slice(2, 6);
@@ -1135,7 +1139,7 @@ async function handleAi(fs, user, body, env) {
   let ik = "";
   if (ocrAt === msgs.length - 1 && img && env.BAK) { ik = "img-" + user.uid + "-" + id; try { await env.BAK.put(ik, img, { expirationTtl: 31 * 86400 }) } catch (e) { ik = "" } }
   await fs.commit([
-    { path: `aichat/${user.uid}/m/${id}`, data: { c: cid, q: last.t, img: "", ik: ik, o: ocr, a, m: am, ts: { __ts: now } } },
+    { path: `aichat/${user.uid}/m/${id}`, data: { c: cid, q: last.t, img: "", ik: ik, o: ocr, a, m: am, fb, ts: { __ts: now } } },
     { path: `aichat/${user.uid}`, data: { last: { __ts: now }, name }, merge: true },
     { path: `aiq/${user.uid}`, data: { d: day, n: used + 1 } }]);
   return { status: 200, json: { a, ocr, ocrAt: ocrAt >= 0 ? msgs.length - 1 - ocrAt : -1, left: AI_DAY - used - 1, max: AI_DAY } };
@@ -1172,7 +1176,7 @@ async function handleAiLog(fs, user, body, env) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return { status: 400, json: { error: "uid" } };
   const r = await fs.page(`aichat/${uid}/m`, "ts desc", 30, String(body.tok || ""));
   const imgs = await Promise.all(r.items.map(x => x.img ? x.img : x.ik && env.BAK ? env.BAK.get(x.ik).catch(() => "") : ""));
-  return { status: 200, json: { items: r.items.map((x, k) => ({ c: x.c, q: x.q, img: imgs[k] || "", a: x.a, m: String(x.m || "").split("/").pop(), ts: x.ts && x.ts.ms || 0 })), tok: r.tok, keep: AI_KEEP / DAY } };
+  return { status: 200, json: { items: r.items.map((x, k) => ({ c: x.c, q: x.q, img: imgs[k] || "", a: x.a, m: String(x.m || "").split("/").pop() + (x.fb ? " · " + x.fb : ""), ts: x.ts && x.ts.ms || 0 })), tok: r.tok, keep: AI_KEEP / DAY } };
 }
 
 

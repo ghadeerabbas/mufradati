@@ -5489,7 +5489,7 @@ async function aiSend(text){
   if(AIBUSY||(!text&&!AIPEND))return;const c=aiLoad(),img=AIPEND;
   const m={r:"u",t:text,ts:Date.now()};if(img){m.i=true;c.img=img}
   c.m.push(m);AIPEND="";AIBUSY=true;aiSave();renderHelper();
-  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),150000);let err="",out=null;
+  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),180000);let err="",out=null;
   try{const r=await fetch(API+"/ai",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+await auth.currentUser.getIdToken()},
       body:JSON.stringify({cid:c.id,msgs:c.m.slice(-16).map(x=>({r:x.r,t:x.t,i:!!x.i,o:x.o||""})),img:c.m.slice(-16).some(x=>x.i&&!x.o)?c.img||"":""})});
     const j=await r.json().catch(()=>({}));if(j.left!=null){AILEFT=j.left;AIMAX=j.max||AIMAX}if(r.ok&&j.a)out=j;else err=j.error||"server"}
