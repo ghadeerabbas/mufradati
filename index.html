@@ -5466,7 +5466,7 @@ function renderHelper(){
   const el=$("helper");if(!aiOn()){el.innerHTML='<div class="empty">المساعد غير مفعّل لهذا الحساب.</div>';return}
   const c=aiLoad(),lastImg=c.m.map(m=>!!m.i).lastIndexOf(true);
   el.innerHTML=`<div class="mhead"><h2>${I3("owl")} مساعد الوظيفة</h2>${c.m.length?'<button class="btn" id="aiNewB">سؤال جديد</button>':""}</div>
-   <div class="chat" id="aiChat">${aiBub({r:"a",t:AI_HI})}${c.m.map((m,k)=>aiBub(m,k===lastImg?c.img:"")).join("")}${AIBUSY?'<div class="bub them wait">🦉 …</div>':""}</div>
+   <div class="chat" id="aiChat">${aiBub({r:"a",t:AI_HI})}${c.m.map((m,k)=>aiBub(m,k===lastImg?c.img:"")).join("")}${AIBUSY?'<div class="bub them wait">🦉 البومة تفكّر… قد يأخذ ذلك دقيقة</div>':""}</div>
    <div class="compose">${AIPEND?`<div class="aiPrev"><img src="${AIPEND}" alt=""><button id="aiRm" title="إزالة الصورة">×</button></div>`:""}
     <textarea id="aiText" maxlength="1500" placeholder="اكتب سؤالك أو جوابك هنا…" ${AIBUSY?"disabled":""}></textarea>
     <div class="row2 aiRow"><label class="btn aiPh">📷 الكاميرا<input type="file" accept="image/*" capture="environment" class="aiFile" hidden></label><label class="btn aiPh">🖼️ الاستوديو<input type="file" accept="image/*" class="aiFile" hidden></label><button class="btn" id="aiSend" ${AIBUSY?"disabled":""}>إرسال</button></div>
@@ -5489,7 +5489,7 @@ async function aiSend(text){
   if(AIBUSY||(!text&&!AIPEND))return;const c=aiLoad(),img=AIPEND;
   const m={r:"u",t:text,ts:Date.now()};if(img){m.i=true;c.img=img}
   c.m.push(m);AIPEND="";AIBUSY=true;aiSave();renderHelper();
-  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),90000);let err="",out=null;
+  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),150000);let err="",out=null;
   try{const r=await fetch(API+"/ai",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+await auth.currentUser.getIdToken()},
       body:JSON.stringify({cid:c.id,msgs:c.m.slice(-16).map(x=>({r:x.r,t:x.t,i:!!x.i,o:x.o||""})),img:c.m.slice(-16).some(x=>x.i&&!x.o)?c.img||"":""})});
     const j=await r.json().catch(()=>({}));if(j.left!=null){AILEFT=j.left;AIMAX=j.max||AIMAX}if(r.ok&&j.a)out=j;else err=j.error||"server"}
@@ -5578,7 +5578,7 @@ async function aiLogShow(uid,more){
   catch(e){box.innerHTML='<div class="empty">تعذّر التحميل، تحقّق من الاتصال.</div>';if(btn)btn.disabled=false;return}
   if(btn)btn.disabled=false;
   const G=[],ix={};for(const x of box._items){if(ix[x.c]===undefined){ix[x.c]=G.length;G.push([])}G[ix[x.c]].push(x)}
-  box.innerHTML=(G.length?`<p class="rnote">تُحذف المحادثات وحدها بعد ${box._keep||30} يومًا.</p><button class="btn aiDelAll" style="width:100%;margin:6px 0;background:var(--red);color:#fff">${I3("trash")} حذف كل محادثاته</button>`:"")+(G.length?G.map(g=>{g=g.slice().reverse();return `<div class="aiLogC"><small>محادثة ${fmt(g[0].ts)} <button class="btn aiDel" data-c="${esc(g[0].c||"")}" style="float:left;padding:2px 10px;font-size:.75rem;background:var(--soft);color:var(--red)">${I3("trash")} حذف</button></small><div class="chat">${g.map(x=>`<div class="bub me aib">${x.img?`<img src="${x.img}" alt="">`:""}${esc(x.q||"")}<small>${fmt(x.ts)}</small></div><div class="bub them aib">${aiFmt(x.a)}</div>`).join("")}</div></div>`}).join("")
+  box.innerHTML=(G.length?`<p class="rnote">تُحذف المحادثات وحدها بعد ${box._keep||30} يومًا.</p><button class="btn aiDelAll" style="width:100%;margin:6px 0;background:var(--red);color:#fff">${I3("trash")} حذف كل محادثاته</button>`:"")+(G.length?G.map(g=>{g=g.slice().reverse();return `<div class="aiLogC"><small>محادثة ${fmt(g[0].ts)} <button class="btn aiDel" data-c="${esc(g[0].c||"")}" style="float:left;padding:2px 10px;font-size:.75rem;background:var(--soft);color:var(--red)">${I3("trash")} حذف</button></small><div class="chat">${g.map(x=>`<div class="bub me aib">${x.img?`<img src="${x.img}" alt="">`:""}${esc(x.q||"")}<small>${fmt(x.ts)}</small></div><div class="bub them aib">${aiFmt(x.a)}${x.m?`<small>${esc(x.m)}</small>`:""}</div>`).join("")}</div></div>`}).join("")
     +(box._tok?'<button class="btn" id="aiMore" style="width:100%">المزيد</button>':""):'<div class="empty">لم يسأل المساعد شيئًا بعد.</div>');
   box.onclick=async e=>{const im=e.target.closest(".aib img");if(im){im.classList.toggle("big");return}
     const one=e.target.closest(".aiDel"),all=e.target.closest(".aiDelAll");if(!one&&!all)return;

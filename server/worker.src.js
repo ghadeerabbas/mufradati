@@ -449,7 +449,9 @@ async function handlePass(fs, user, body, env) {
 
 /* ---------- مساعد الوظيفة: ذكاء صناعي مجاني من Cloudflare لحسابات يختارها المشرف ---------- */
 // نموذجان مجانيان: الأول يقرأ صورة الورقة ويكتب نصّها (رخيص ودقيق)، والثاني يشرح للطفل (أذكى)، وإن تعطّل يشرح الأول
-const AI_MODEL = "@cf/google/gemma-4-26b-a4b-it", AI_TUTOR = "@cf/qwen/qwen3.8-27b", AI_DAY = 60;   // الحدّ اليومي للأسئلة لكل حساب
+// AI_MODEL يقرأ صورة الورقة فقط. الشرح: Qwen مع تفكير أولًا (أدق في الحكم على الجواب، تجربة 7 كانون الأول)،
+// وإن فشل أو تأخّر أكثر من AI_WAIT فـ gpt-oss-120b (أسرع) احتياطيًا
+const AI_MODEL = "@cf/google/gemma-4-26b-a4b-it", AI_TUTOR = "@cf/qwen/qwen3.8-27b", AI_BACKUP = "@cf/openai/gpt-oss-120b", AI_DAY = 60, AI_WAIT = 80000;   // الحدّ اليومي للأسئلة لكل حساب
 function aiPrompt(name, grade) {
   return `Du bist „Eule“, eine Hausaufgabenhilfe für ${name ? "das Kind " + name : "ein Kind"} (${grade ? grade + ". Klasse" : "3. oder 4. Klasse"}, Grundschule in Sachsen). Das Kind spricht Arabisch (Familie aus Syrien). Die Eltern sind nicht zu Hause.
 
@@ -476,13 +478,25 @@ REGELN:
 - Nur Schule und Lernen; sonst freundlich zurück zur Aufgabe.
 - Frage nie nach Adresse, Telefonnummer, Passwörtern oder Fotos von Personen.
 - Ist das Kind traurig, hat Angst, ist verletzt oder in Gefahr: sag liebevoll, es soll sofort Papa oder Mama anrufen oder einem Erwachsenen Bescheid sagen; bei Gefahr 112.
-- Keine Inhalte, die nicht für Kinder geeignet sind.`;
+- Keine Inhalte, die nicht für Kinder geeignet sind.
+
+ANTWORTEN DES KINDES PRÜFEN (sehr wichtig):
+- Hat das Kind eine Zahl oder Rechnung geschickt, beginnt deine Antwort IMMER mit dem Urteil: richtig oder falsch.
+- Bevor du urteilst: rechne die Lösung dieses Schritts selbst aus und vergleiche sie mit der Antwort des Kindes.
+- Gleicher Wert = richtig, auch als Rechnung geschrieben (z. B. „4*97“ für 4 × 97) oder mit Komma statt Punkt.
+- Falsch: sag klar, dass es falsch ist, und gib einen kurzen Tipp. Verrate das richtige Ergebnis noch nicht, erst nach 2 falschen Versuchen.
+- Beginne eine Antwort nicht automatisch mit „خطأ“. Schau jedes Mal neu.
+- Wiederhole nie eine frühere Antwort wörtlich.
+- Sagt das Kind, dass es nicht versteht (z. B. „مافهمت“): erkläre denselben Schritt anders und einfacher, mit einem kleinen Beispiel mit anderen Zahlen.
+- Sagt das Kind „ich weiß nicht“ (z. B. „مابعرف“): zeige sofort die Lösung dieses Schritts mit kurzem Grund, dann die nächste Frage.
+- Ist die Endlösung richtig: kurz loben und die Lösung in höchstens 3 kurzen Zeilen zum Abschreiben zeigen. Keine langen Erklärungen.`;
 }
 const OCR_PROMPT = "Schreibe den gesamten Text auf diesem Foto eines Arbeitsblatts exakt ab, Zeile für Zeile, in der Reihenfolge des Blatts. Behalte Aufgabennummern, Lücken (als ____), Ankreuzkästchen (als ☐) und Beispiele bei. Erfinde nichts und korrigiere nichts; unlesbare Stellen als [?]. Wenn Handschrift des Kindes zu sehen ist, schreibe sie in eckigen Klammern mit „Kind:“ davor. Gib nur den abgeschriebenen Text aus.";
 const aiText = r => {
   let t = r && r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : r && r.response;
+  if (!t && r && Array.isArray(r.output)) t = r.output.filter(x => x && x.type === "message").flatMap(x => x.content || []).map(c => c && c.text || "").join("");   // صيغة Responses (gpt-oss)
   if (Array.isArray(t)) t = t.map(x => x && x.text || "").join("");
-  return String(t || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/<\|?channel\|?>thought[\s\S]*?<\|?channel\|?>/g, "").trim();
+  return String(t || "").replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/<\|?channel\|?>thought[\s\S]*?<\|?channel\|?>/g, "").trim();
 };
 async function handleAi(fs, user, body, env) {
   await loadCfg(fs);
@@ -511,16 +525,18 @@ async function handleAi(fs, user, body, env) {
   }
   const messages = [{ role: "system", content: aiPrompt(name, grade) }, ...msgs.map(m => ({ role: m.r === "a" ? "assistant" : "user",
     content: m.o ? "Arbeitsblatt (vom Foto abgeschrieben):\n" + m.o + "\n\nKind: " + (m.t || "Hilf mir bei dieser Aufgabe.") : m.i ? "(Foto, nicht mehr verfügbar) " + (m.t || "…") : (m.t || "…") }))];
-  let a = "";
-  try { a = aiText(await env.AI.run(AI_TUTOR, { messages, max_completion_tokens: 700, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } })) } catch (e) { a = "" }
-  if (!a) { try { a = aiText(await env.AI.run(AI_MODEL, { messages, max_completion_tokens: 700, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } })) } catch (e) { return fail(e) } }
+  // الشارح يفكّر قبل أن يحكم (بلا تفكير كان يقول «خطأ» لأجوبة صحيحة). التفكير يُحذف من النص في aiText.
+  // مهلة AI_WAIT: إن لم يصل جواب Qwen فالاحتياطي، ويبقى للتطبيق وقت قبل مهلته (150 ثانية)
+  let a = "", am = AI_TUTOR, tw;
+  try { a = aiText(await Promise.race([env.AI.run(AI_TUTOR, { messages, max_completion_tokens: 4000, temperature: 0.3, chat_template_kwargs: { enable_thinking: true } }), new Promise((_, no) => { tw = setTimeout(() => no(new Error("slow")), AI_WAIT) })])) } catch (e) { a = "" } finally { clearTimeout(tw) }
+  if (!a) { am = AI_BACKUP; try { a = aiText(await env.AI.run(AI_BACKUP, { messages, max_completion_tokens: 4000, temperature: 0.3 })) } catch (e) { return fail(e) } }
   if (!a) return { status: 502, json: { error: "ai", detail: "empty" } };
   const last = msgs[msgs.length - 1], id = now.toString(36) + Math.random().toString(36).slice(2, 6);
   // صورة الورقة تُحفظ في تخزين Cloudflare 31 يومًا ثم تُحذف وحدها؛ يراها المشرف مع المحادثة
   let ik = "";
   if (ocrAt === msgs.length - 1 && img && env.BAK) { ik = "img-" + user.uid + "-" + id; try { await env.BAK.put(ik, img, { expirationTtl: 31 * 86400 }) } catch (e) { ik = "" } }
   await fs.commit([
-    { path: `aichat/${user.uid}/m/${id}`, data: { c: cid, q: last.t, img: "", ik: ik, o: ocr, a, ts: { __ts: now } } },
+    { path: `aichat/${user.uid}/m/${id}`, data: { c: cid, q: last.t, img: "", ik: ik, o: ocr, a, m: am, ts: { __ts: now } } },
     { path: `aichat/${user.uid}`, data: { last: { __ts: now }, name }, merge: true },
     { path: `aiq/${user.uid}`, data: { d: day, n: used + 1 } }]);
   return { status: 200, json: { a, ocr, ocrAt: ocrAt >= 0 ? msgs.length - 1 - ocrAt : -1, left: AI_DAY - used - 1, max: AI_DAY } };
@@ -557,7 +573,7 @@ async function handleAiLog(fs, user, body, env) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return { status: 400, json: { error: "uid" } };
   const r = await fs.page(`aichat/${uid}/m`, "ts desc", 30, String(body.tok || ""));
   const imgs = await Promise.all(r.items.map(x => x.img ? x.img : x.ik && env.BAK ? env.BAK.get(x.ik).catch(() => "") : ""));
-  return { status: 200, json: { items: r.items.map((x, k) => ({ c: x.c, q: x.q, img: imgs[k] || "", a: x.a, ts: x.ts && x.ts.ms || 0 })), tok: r.tok, keep: AI_KEEP / DAY } };
+  return { status: 200, json: { items: r.items.map((x, k) => ({ c: x.c, q: x.q, img: imgs[k] || "", a: x.a, m: String(x.m || "").split("/").pop(), ts: x.ts && x.ts.ms || 0 })), tok: r.tok, keep: AI_KEEP / DAY } };
 }
 
 
