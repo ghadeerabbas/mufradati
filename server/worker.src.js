@@ -321,6 +321,12 @@ async function handleSync(fs, user, body, opts) {
   };
   const writes = [];
   EC = null; await leagueStep(fs, uid, prof, now, writes);
+  // 0.2.8: ملخّص لوحة المشرف من الحالة الرسمية (ssum)، فيظهر نشاط من يدرس من التطبيق وحده (التطبيق لا يكتب في Firestore).
+  // حقل مستقل عن sum الذي يكتبه الموقع من حالته المحلية: لا يكتب أحدهما فوق الآخر، واللوحة تقدّم ssum (الأحدث رسميًا دائمًا)
+  // في الأرقام، وتأخذ من sum ما لا يعرفه الخادم (المنهج المختار، وعدد كلماته، وقياسات الجهاز). يُكتب فقط إن تغيّر.
+  // يُحسب فقط إن قُبل حدث (مزامنة بلا جديد لا تكلّف شيئًا)
+  const em = String(user.email || ''), changed = st.some(x => x === 'ok' || x === 'late'), ss = changed || !u.ssum ? { ...srvSum(now), login: em.includes('@') ? em.split('@')[0] : (u.ssum && u.ssum.login) || '' } : null, ssJ = ss ? JSON.stringify({ ...ss, at: 0 }) : '', ssOld = u.ssum && typeof u.ssum === "object" ? JSON.stringify({ ...u.ssum, at: 0 }) : "";
+  if (ss && ssJ !== ssOld) writes.push({ path: `users/${uid}`, data: { ssum: ss }, merge: true });
   // الملف العام: المظهر عند كل تغيير، والأرقام (المستوى والسلسلة والإنجازات) كل 10 دقائق على الأكثر توفيرًا للمعالجة
   const hide = !!E.hidePub;   // المتعلّم اختار إخفاء ملفه: يظهر اسمه ومظهره ودوريه فقط
   const look = hide ? { name: prof.name, av: prof.av, nc: prof.nc, fr: prof.fr, tier: LG.tier ?? 0, hide: 1 } : { name: prof.name, av: prof.av, nc: prof.nc, fr: prof.fr, tier: LG.tier ?? 0,
@@ -958,6 +964,18 @@ function acctSum(c, log, qa, ck, gifts, sxv) {
     // ما طُوي في الأرشيف الدائم (0 حتى يبلغ الحساب حدود السجلّات): يحدّد هل التراجع إلى النسخة القديمة آمن
     folded: (+R.qdg || 0) + (+R.dwg || 0) + (+LG.hg || 0) + Object.keys(R.dda || {}).length + (typeof CK !== "undefined" && CK ? 1 : 0) };
 }
+// 0.2.8: ملخّص لوحة المشرف كما يحسبه الموقع (summary في index.html) من الحالة الرسمية بعد الحفظ. ما يخصّ جهازًا بعينه
+// (المنهج المختار وعدد كلماته وقياسات التخزين وأخطاء المحطات) لا يحسبه الخادم ويبقى من sum الموقع.
+// started وmem هنا على كل كلمات الحساب (الموقع يحسبها على المنهج المختار على جهازه)
+function srvSum(now) {
+  const e = EC || econ(), days = Object.keys(e.per).sort();   // حساب الاقتصاد نفسه الذي يستعمله الملف العام بعد الأحداث (لا حساب ثانٍ)
+  const d14 = [...Array(14)].map((_, i) => (e.per[dkey(now - (13 - i) * DAY)] || { n: 0 }).n);
+  const ok = LOG.filter(x => x[2] >= 2).length, qs = QLOG.reduce((a, q) => a + q[1], 0), qn = QLOG.reduce((a, q) => a + q[2], 0), ks = Object.keys(P);
+  return { last: LOG.length ? LOG[LOG.length - 1][0] : 0, first: LOG.length ? LOG[0][0] : 0, days: days.length, total: e.s.reviews,
+    acc: LOG.length ? Math.round(ok / LOG.length * 100) : 0, started: ks.length, mem: ks.filter(k => P[k] && P[k].box >= 4).length,
+    streak: e.s.streak, best: e.s.best, sd: e.s.today ? dkey(now) : "", lv: e.lv, gems: e.gems, fz: e.s.freezes, ach: e.got.size,
+    quizzes: QLOG.length, qacc: qn ? Math.round(qs / qn * 100) : 0, d14, at: now, lg: LG.tier, src: "srv" };
+}
 // ملخّصات كل الحسابات من قاعدة البيانات الحيّة
 async function liveSums(fs) {
   const us = await fs.list("users"), out = {};
@@ -1016,7 +1034,10 @@ async function verifyBak(fs, b, key) {
   const accts = {}; let same = true;
   for (const uid of uids) {
     const l = L[uid], bd = k => B.get(`users/${uid}/data/${k}`), docs = {};
-    for (const k of K) { const x = bd(k), y = l.d[k]; docs[k] = !x && !y ? "none" : !x ? "missing-bak" : !y ? "missing-live" : stab(x.data) === stab(y.data) ? "same" : "diff" }
+    // 0.2.8: نقطة الحفظ الفارغة وسجلّ المزامنة الفارغ «{}» يعادلان الغياب (الخادم والموقع والتطبيق تقرؤها كلها «لا شيء»،
+    // والاسترجاع يكتبها فارغة عمدًا بدل الحذف: restoreExtra)، فلا تُعدّ فرقًا
+    const vac = (k, d) => !d || ((k === "ck" || k === "sx") && (!d.data || d.data.v == null || d.data.v === "" || d.data.v === "{}"));
+    for (const k of K) { const x = vac(k, bd(k)) ? null : bd(k), y = vac(k, l.d[k]) ? null : l.d[k]; docs[k] = !x && !y ? "none" : !x ? "missing-bak" : !y ? "missing-live" : stab(x.data) === stab(y.data) ? "same" : "diff" }
     const bg = [...B].filter(([p]) => p.startsWith(`gifts/${uid}/g/`)).map(([p, x]) => ({ id: p.split("/").pop(), ...x.data })).sort((a, c) => a.id < c.id ? -1 : 1);
     const lg = [...l.gifts].sort((a, c) => a.id < c.id ? -1 : 1);
     docs.gifts = stab(bg) === stab(lg) ? "same" : "diff";

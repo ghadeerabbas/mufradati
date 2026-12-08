@@ -4772,6 +4772,10 @@ function summary(){
 }
 
 /* ================= تقارير المستخدمين (للمدير) ================= */
+// 0.2.8: ملخّص الخادم (ssum، من الحالة الرسمية بعد كل حفظ) يتقدّم في الأرقام دائمًا، فلا يغلبه ملخّص أقدم كتبه جهاز آخر،
+// ويظهر نشاط من يدرس من التطبيق وحده. من sum الموقع يبقى ما لا يعرفه الخادم: اسم الدخول والمنهج وعدد كلماته وقياسات الجهاز
+function usum(u){const a=u.sum&&typeof u.sum==="object"?u.sum:null,b=u.ssum&&typeof u.ssum==="object"?u.ssum:null;if(!b)return a;
+  return {...(a||{}),...b,login:(a&&a.login)||b.login||"",course:a&&a.course,words:a&&a.words!=null?a.words:b.started,ms:a&&a.ms,ls:a&&a.ls,sf:a&&a.sf,sk:a&&a.sk}}
 const UST={active:["نشيط","#16a34a"],regular:["متابع","#2563eb"],partial:["متقطّع","#d97706"],idle:["خامل","#dc2626"],new:["لم يبدأ","#9ca3af"],old:["لا بيانات بعد","#9ca3af"]};
 let USERS=[],FEEDS={},uFilter="all",uOpen=null,uPage=0,uQ="";
 function ustatus(sm){
@@ -4785,7 +4789,7 @@ const LIM={req:100000,read:50000,write:20000};   // حدود الخطط المج
 let USG=null,USGDAY=null;
 async function renderUsage(){
   const el=$("usage");el.innerHTML='<div class="empty">جارٍ التحميل…</div>';
-  try{USG=(await apiPost("/stats",{})).days||[];if(!USERS.length){const us=await db.collection("users").get();USERS=us.docs.filter(d=>d.id!==UID).map(d=>({id:d.id,...d.data()})).map(u=>({...u,st:ustatus(u.sum)}))}}
+  try{USG=(await apiPost("/stats",{})).days||[];if(!USERS.length){const us=await db.collection("users").get();USERS=us.docs.filter(d=>d.id!==UID).map(d=>({id:d.id,...d.data()})).map(u=>({...u,sum:usum(u)})).map(u=>({...u,st:ustatus(u.sum)}))}}
   catch(e){el.innerHTML='<div class="err">تعذّر تحميل الإحصاءات</div>';return}
   drawUsage();
 }
@@ -4826,7 +4830,7 @@ async function renderUsers(){
   if(!USERS.length)el.innerHTML='<div class="empty">جارٍ التحميل…</div>';else uOpen?renderUser():renderUserList();
   try{
     const [us,fs]=await Promise.all([db.collection("users").get(),db.collection("feedback").get()]);
-    USERS=us.docs.filter(d=>d.id!==UID).map(d=>({id:d.id,...d.data()})).map(u=>({...u,st:ustatus(u.sum)}));
+    USERS=us.docs.filter(d=>d.id!==UID).map(d=>({id:d.id,...d.data()})).map(u=>({...u,sum:usum(u)})).map(u=>({...u,st:ustatus(u.sum)}));
     await loadNameReqs();
     try{await assignIds()}catch(e){console.warn("ids",e)}
     FEEDS={};fs.docs.forEach(d=>FEEDS[d.id]=d.data());
@@ -5384,7 +5388,7 @@ async function renderSafe(){
       // النتيجة: أيّ نسخة قورنت (معرّفها ووقت إنشائها من الملف نفسه)، ومتى قُرئت الحالة الآن، و«مطابقة» أو «توجد فروقات»
       // تحقق ثانٍ في الصفحة: «مطابقة» فقط إن قال الخادم ذلك وكانت كل وثائق كل حساب مطابقة وكل عمود في الجدولين متساويًا
       const eqT=Object.keys({...j.bak,...j.live}).every(u=>JSON.stringify(j.bak[u])===JSON.stringify(j.live[u])),docsOk=Object.values(j.accts||{}).every(a=>a.docSame);
-      const ok2=(j.result?j.result==="match":same)&&eqT&&(!j.accts||docsOk),clash=(j.result==="match")!==ok2,DN={core:"الحالة",log:"السجل",qa:"الأسئلة",ck:"نقطة الحفظ",gifts:"الهدايا"},ST={same:"مطابقة",diff:"مختلفة","missing-bak":"ليست في النسخة","missing-live":"ليست الآن"};
+      const ok2=(j.result?j.result==="match":same)&&eqT&&(!j.accts||docsOk),clash=(j.result==="match")!==ok2,DN={core:"الحالة",log:"السجل",qa:"الأسئلة",ck:"نقطة الحفظ",sx:"سجلّ المزامنة الجديدة",sxa:"أرشيف المزامنة الجديدة",gifts:"الهدايا"},ST={same:"مطابقة",diff:"مختلفة","missing-bak":"ليست في النسخة","missing-live":"ليست الآن"};
       const acc=Object.entries(j.accts||{}).filter(([,a])=>!a.docSame||a.diff.length).map(([u,a])=>`<div class="rnote"><b>${esc(a.name||u)}</b>${a.userDoc===false?" (بلا وثيقة مستخدم)":""}: الوثائق: ${Object.entries(a.docs).filter(([,v])=>v!=="none").map(([k,v])=>DN[k]+" "+ST[v]).join("، ")}${a.diff.length?" · الملخّص يختلف في: "+esc(a.diff.map(k=>(ACCT_ROWS.find(r=>r[0]===k)||[k,k])[1]).join("، ")):""}<br><small dir="ltr">core: ${esc(a.coreUt.bak||"-")} → ${esc(a.coreUt.live||"-")}</small></div>`).join("");
       const aug=o=>Object.fromEntries(Object.entries(o).map(([u,a])=>[u,{...a,name:((j.accts||{})[u]||{}).name||a.name,no:((j.accts||{})[u]||{}).no,userDoc:((j.accts||{})[u]||{}).userDoc}]));
       const nm=Object.entries(j.accts||j.bak).map(([u,a])=>a.name||u),dup=[...new Set(nm.filter((x,i)=>nm.indexOf(x)!==i))];
