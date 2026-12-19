@@ -1710,6 +1710,8 @@ async function handleRd(fs, user, body, env) {
   return { status: 400, json: { error: "op" } };
 }
 
+// مفتاح إيقاف الحفظ: "1" وحدها تشغّله؛ أي قيمة أخرى أو غيابه = يعمل الخادم عاديًا
+const holdOn = env => !!env && env.HOLD === "1";
 export default {
   async scheduled(ev, env, ctx) { if (envCfg(env)) return; ctx.waitUntil((async () => { try { await aiCleanup(env) } catch (e) { } try { if (env.BAK) await backupOnce(env, env.__fs || makeFS(env), null, "auto") } catch (e) { await srvErr(env, { msg: "النسخ الاحتياطي فشل: " + String(e && e.message || e), where: "backup" }, "server") } })()) },
   async fetch(req, env, ctx) {
@@ -1727,6 +1729,12 @@ export default {
         return new Response(JSON.stringify({ error: "server", detail: "auth unavailable" }), { status: 503, headers: { ...H, "Content-Type": "application/json" } }) }
       return new Response(JSON.stringify({ error: "auth", detail: "token" }), { status: 401, headers: { ...H, "Content-Type": "application/json" } });
     }
+    // مفتاح إيقاف الحفظ (0.2.10): متغيّر HOLD="1" في إعدادات الخادم على Cloudflare (يعمل فورًا، بلا قراءة إضافية).
+    // يُرفض الحفظ (/sync) والمسح (/wipe) للجميع، وكل طلب آخر لغير المشرف، بردّ 503 قبل أي قراءة أو كتابة في قاعدة البيانات.
+    // كل التطبيقات (الموقع والتطبيق القديم و«مفرداتي ٢» من 0.2.5) تُبقي الأحداث في الهاتف عند أي ردّ غير 200 وتعيد إرسالها لاحقًا،
+    // فلا يضيع شيء. المشرف يبقى قادرًا على النسخ الاحتياطي واللقطة والتحقق. النسخة الليلية (scheduled) لا تتأثّر.
+    if (holdOn(env) && (url.pathname === "/sync" || url.pathname === "/wipe" || user.email !== ADMIN))
+      return new Response(JSON.stringify({ error: "hold", detail: "الحفظ متوقف مؤقتًا" }), { status: 503, headers: { ...H, "Content-Type": "application/json", "Retry-After": "120" } });
     try {
       const body = await req.json().catch(() => ({}));
       const fs0 = env.__fs || makeFS(env), fs = countFS(fs0);

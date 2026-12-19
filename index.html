@@ -5317,12 +5317,14 @@ async function errCheck(){
   if(b){b.textContent=nw||"";b.classList.toggle("on",nw>0)}
   if(nw)toast("⚠️","أخطاء جديدة: "+nw,"افتح «الحماية» لتراها");
 }
-let BKBUSY=false,BKRID=null;const rid12=()=>{const a=new Uint8Array(9);crypto.getRandomValues(a);return [...a].map(x=>x.toString(36).padStart(2,"0")).join("").slice(0,16)};
+let BKBUSY=false,BKRID=null,BKNEW=[];const rid12=()=>{const a=new Uint8Array(9);crypto.getRandomValues(a);return [...a].map(x=>x.toString(36).padStart(2,"0")).join("").slice(0,16)};
 // وقت النسخة بالثواني، ومعرّفها المختصر (آخر أرقام المفتاح)، ليُعرف إن كانت نسختان مختلفتين فعلًا
 const bkTime=x=>new Date(x.at||0).toLocaleString("ar-u-nu-latn",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});
 async function renderSafe(){
   const el=$("safe");el.innerHTML='<div class="empty">جارٍ التحميل…</div>';
   let B=[],ok=true;try{B=(await apiPost("/backup",{op:"list"})).items||[]}catch(e){ok=false}
+  // قائمة التخزين (KV) تتأخّر حتى دقيقة في إظهار مفتاح جديد: النسخة التي أعادها «نسخة الآن» تُعرض فورًا حتى تظهر في القائمة نفسها (دقيقتان على الأكثر)
+  BKNEW=BKNEW.filter(x=>Date.now()-x.t0<120e3&&!B.some(y=>y.key===x.it.key));if(ok&&BKNEW.length)B=[...BKNEW.map(x=>x.it),...B].sort((a,b)=>a.key<b.key?1:-1);
   try{ERRS=(await apiPost("/errs",{})).items||[]}catch(e){}
   st("muf_errSeen",String(Date.now()));const b=$("eBadge");if(b){b.textContent="";b.classList.remove("on")}
   el.innerHTML=`<div class="rsec"><h3>🗄️ النسخ الاحتياطية</h3><p class="rnote">كل ليلة تُحفظ نسخة كاملة من بيانات المستخدمين في تخزين منفصل عن قاعدة البيانات، وتبقى آخر 14 نسخة ليلية وآخر 5 نسخ يدوية، كلٌّ على حدة (النسخ الأقدم من هذا النظام لا تُحذف تلقائيًا). «تجربة» تفكّ النسخة وتفحصها دون أن تغيّر شيئًا.</p>
@@ -5374,7 +5376,7 @@ async function renderSafe(){
   // فإن كانت النسخة قد حُفظت فعلًا يُرجعها الخادم ولا ينشئ أخرى
   const bn=$("bkNow");if(BKBUSY){bn.disabled=true;msg("جارٍ النسخ…")}
   bn.onclick=async()=>{if(BKBUSY)return;BKBUSY=true;const b0=$("bkNow");if(b0)b0.disabled=true;msg("جارٍ النسخ…");BKRID=BKRID||rid12();
-    try{const r=await apiPost("/backup",{op:"now",rid:BKRID});BKRID=null;BKBUSY=false;
+    try{const r=await apiPost("/backup",{op:"now",rid:BKRID});BKRID=null;BKBUSY=false;if(r&&r.key&&!r.pending){const{dup,...it}=r;BKNEW=[{it,t0:Date.now()},...BKNEW.filter(x=>x.it.key!==r.key)]}
       if(r.pending)toast("🗄️","النسخة قيد الإنشاء","حدّث القائمة بعد قليل");else toast("🗄️",r.dup?"النسخة محفوظة من قبل":"حُفظت نسخة",(r.n||0)+" وثيقة");renderSafe()}
     catch(err){BKBUSY=false;const b1=$("bkNow");if(b1)b1.disabled=false;msg("تعذّر النسخ: "+(err.detail||err.error||"تحقّق من الاتصال")+". إن أعدت المحاولة فلن تتكرّر النسخة إن كانت قد حُفظت.","bad")}};
   el.onclick=async e=>{
