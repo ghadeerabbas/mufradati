@@ -15,8 +15,6 @@ import android.webkit.JavascriptInterface;
 import android.speech.tts.TextToSpeech;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.os.SystemClock;
-import android.provider.Settings;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -25,9 +23,8 @@ import java.util.Locale;
 
 // تطبيق مفرداتي: يعرض الموقع بملء الشاشة، فيتحدّث تلقائيًّا مع كل تحديث للموقع.
 public class MainActivity extends Activity {
-    // الصفحة التي يعرضها التطبيق: في نسخة النشر الموقع المنشور، وفي نسخة الاختبار الصفحة التجريبية المعزولة (أو لا شيء)؛ لا رجوع من الاختبار إلى الإنتاج
-    private static final String HOME = BuildConfig.HOME_URL;
-    private static final String HOST = HOME.isEmpty() ? "" : Uri.parse(HOME).getHost();
+    private static final String HOME = "https://ghadeerabbas.github.io/mufradati/";
+    private static final String HOST = "ghadeerabbas.github.io";
     private WebView web;
     private static final int PICK = 7;
     private android.webkit.ValueCallback<Uri[]> pick;
@@ -108,7 +105,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
-                if (!HOST.isEmpty() && HOST.equals(u.getHost())) return false;          // صفحات الموقع داخل التطبيق
+                if (HOST.equals(u.getHost())) return false;          // صفحات الموقع داخل التطبيق
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) {}
                 return true;                                          // تيليغرام وغيره خارج التطبيق
             }
@@ -127,19 +124,10 @@ public class MainActivity extends Activity {
 
         Reminder.schedule(this);   // تذكيرات نهاية اليوم مفعّلة افتراضيًّا (لا تصل إلا إن سمح المستخدم بالإشعارات)
         if (state != null) web.restoreState(state);
-        else if (HOME.isEmpty() && BuildConfig.ANCHOR_TEST) web.loadUrl("file:///android_asset/anchor-test.html");   // نسخة الاختبار بلا صفحة تجريبية: صفحة المرساة المحلية وحدها
-        else if (HOME.isEmpty()) web.loadData("<p dir=rtl>لا عنوان للصفحة</p>", "text/html", "utf-8");
-        else web.loadUrl(HOME + "?t=" + System.currentTimeMillis());   // دائمًا آخر نسخة من الموقع (أو من الصفحة التجريبية في نسخة الاختبار)
+        else web.loadUrl(HOME + "?t=" + System.currentTimeMillis());   // دائمًا آخر نسخة من الموقع
     }
 
     public class Bridge {
-        // المرساة الزمنية للمزامنة: عدّاد رتيب منذ تشغيل الهاتف (لا يتأثّر بتغيير الساعة، ويستمر بعد إغلاق التطبيق)،
-        // ورقم مرات تشغيل الهاتف (يتغيّر بإعادة التشغيل، فتبطل المرساة). بلا رقم تشغيل (أندرويد أقدم من 7): نص فارغ، فلا مرساة دائمة
-        @JavascriptInterface public double elapsed() { return (double) SystemClock.elapsedRealtime(); }
-        @JavascriptInterface public String bootId() {
-            if (Build.VERSION.SDK_INT < 24) return "";
-            try { return String.valueOf(Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT)); } catch (Exception e) { return ""; }
-        }
         @JavascriptInterface public void speak(String text) { speakRate(text, 0.9f); }
         // النطق البطيء: السرعة بين 0.3 و 1.5
         @JavascriptInterface public void speakRate(String text, float rate) {

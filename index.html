@@ -2585,10 +2585,22 @@ function stationWords(j){   // كلمات المحطة رقم j من محطات 
   const t0=Math.floor(ts/1000)*1000;   // السجلّ المحفوظ يقرّب الوقت إلى الثانية
   return [...new Set(LOG.filter(x=>isNewF(x)&&x[0]>=t0&&x[0]<t0+2000).map(x=>x[1]))].slice(0,ST_WORDS).map(k=>by.get(k)).filter(Boolean);
 }
+// 0.2.10 (مشكلة علي): بعد إضافة كلمات إلى منهاج أنهاه المتعلّم قد لا تُعرف كلمات المحطة («لم أجد كلمات هذه المحطة») فيبقى التدريب
+// مقفلًا ومعه المحطة التالية. يكتمل التدريب حتى ST_WORDS بالترتيب: كلمات المحطة نفسها، ثم ما تعلّمه اليوم حتى نهاية المحطة (الأحدث أولًا)،
+// ثم المستحقّ (الأقدم استحقاقًا أولًا)، ثم أي كلمة متعلَّمة. عرض فقط: لا تغيير في الأحداث ولا في المكافآت
+function drillWords(j){
+  const ws=stationWords(j);if(ws.length>=ST_WORDS)return ws;
+  const st=STN.filter(x=>dkey(x[0])===dkey(Date.now())).sort((a,b)=>a[0]-b[0]),end=st[j]?Math.floor(st[j][0]/1000)*1000+2000:Date.now(),td=dkey(Date.now());
+  const by=new Map([...EXTRAW,...Object.values(OTHERC).flat(),...uniq(W)].map(w=>[w.k,w])),have=new Set(ws.map(w=>w.k)),out=[...ws];
+  const add=k=>{if(out.length>=ST_WORDS||have.has(k)||!P[k])return;const w=by.get(k);if(w){have.add(k);out.push(w)}};
+  LOG.filter(x=>isNewF(x)&&dkey(x[0])===td&&x[0]<end).sort((a,b)=>b[0]-a[0]).forEach(x=>add(x[1]));
+  Object.keys(P).filter(k=>isDue(P[k])).sort((a,b)=>(+P[a].due||0)-(+P[b].due||0)).forEach(add);
+  Object.keys(P).forEach(add);
+  return out}
 async function startDrill(){
   const j=drillsToday();if(j>=stToday()){toast(I3("puzzle"),"أكمل محطة أولًا","التدريب يأتي بعد كل محطة");return}
   syncFree();const need=drillCost();if(need&&enNow()<need){noEnergy(need,"التدريب");return}
-  let ws=stationWords(j);if(ws.length<2){await loadAllCourseWords();ws=stationWords(j)}if(ws.length<2){toast(I3("warning"),"تعذّر تجهيز التدريب","لم أجد كلمات هذه المحطة");return}
+  let ws=drillWords(j);if(ws.length<2){await loadAllCourseWords();ws=drillWords(j)}if(ws.length<2){toast(I3("warning"),"تعذّر تجهيز التدريب","لم أجد كلمات هذه المحطة");return}
   DRL={j,words:shuffle(ws),ar:shuffle([...ws]),sel:null,done:new Set,wrong:new Set,t0:Date.now(),fin:false};RVDONE=null;RES=null;CMB=0;drillView();scrollTo(0,0);
 }
 function drillView(){
